@@ -1,0 +1,96 @@
+.DEFAULT_GOAL := help
+
+KIND_VERSION := v0.33.0
+KUBECTL_VERSION := v1.37.4
+HELM_VERSION := v3.22.2
+PROMETHEUS_STACK_VERSION := 96.2.1
+KUEUE_VERSION := 0.21.1
+KUBECONFORM_VERSION := v0.7.0
+CLUSTER_NAME := batch-lab
+MINIO_IMAGE := minio:2025-10-15
+MLFLOW_IMAGE := mlflow:3.18.1
+
+MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
+	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
+	kueue/smoke.yaml kueue/metrics-rbac.yaml
+
+.PHONY: help cluster cluster-delete monitoring kueue storage mlflow up smoke validate lint-docs
+.NOTPARALLEL: up
+
+## Show this help
+help:
+	@awk '/^## /{desc=substr($$0,4)} /^[a-zA-Z_-]+:/{if(desc){printf "  %-16s %s\n", substr($$1,1,length($$1)-1), desc; desc=""}}' Makefile
+
+## Create the local kind cluster
+cluster:
+	@kind version | grep -F "kind $(KIND_VERSION)" >/dev/null || { echo "kind $(KIND_VERSION) is required" >&2; exit 1; }
+	@kubectl version --client | grep -F "$(KUBECTL_VERSION)" >/dev/null || { echo "kubectl $(KUBECTL_VERSION) is required" >&2; exit 1; }
+	@helm version --short | grep -F "$(HELM_VERSION)" >/dev/null || { echo "Helm $(HELM_VERSION) is required" >&2; exit 1; }
+	@if kind get clusters | grep -Fxq "$(CLUSTER_NAME)"; then \
+		echo "Cluster $(CLUSTER_NAME) already exists"; \
+	else \
+		kind create cluster --name "$(CLUSTER_NAME)" --config kind.yaml --wait 180s; \
+	fi
+
+## Delete the local kind cluster
+cluster-delete: ; kind delete cluster --name "$(CLUSTER_NAME)"
+
+## Install kube-prometheus-stack on the platform pool
+monitoring: cluster
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+	helm repo update prometheus-community
+	helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+		--version "$(PROMETHEUS_STACK_VERSION)" --namespace monitoring --create-namespace \
+		--values deploy/monitoring/values.yaml --wait --timeout 600s
+
+## Install Kueue and its metrics access rules
+kueue: monitoring
+	helm upgrade --install kueue oci://registry.k8s.io/kueue/charts/kueue \
+		--version "$(KUEUE_VERSION)" --namespace kueue-system --create-namespace \
+		--values deploy/kueue/values.yaml --wait --timeout 600s
+	kubectl apply -f kueue/metrics-rbac.yaml
+	kubectl -n kueue-system rollout status deployment/kueue-controller-manager --timeout=300s
+
+## Install PostgreSQL and MinIO on the platform pool
+storage: kueue
+	kubectl apply -f deploy/storage/namespace.yaml
+	bash scripts/ensure-secrets.sh
+	docker build -f images/minio/Dockerfile -t "$(MINIO_IMAGE)" .
+	kind load docker-image "$(MINIO_IMAGE)" --name "$(CLUSTER_NAME)"
+	kubectl apply -f deploy/storage/postgres.yaml
+	kubectl apply -f deploy/storage/minio.yaml
+	kubectl -n platform rollout status statefulset/postgres --timeout=300s
+	kubectl -n platform rollout status statefulset/minio --timeout=300s
+	bash scripts/ensure-buckets.sh
+
+## Build and deploy MLflow on the platform pool
+mlflow: storage
+	docker build -f images/mlflow/Dockerfile -t "$(MLFLOW_IMAGE)" .
+	kind load docker-image "$(MLFLOW_IMAGE)" --name "$(CLUSTER_NAME)"
+	kubectl apply -f deploy/mlflow.yaml
+	kubectl -n platform rollout status deployment/mlflow --timeout=300s
+
+## Install every platform component in order
+up: mlflow
+
+## Run the Kueue, MLflow, storage, and Prometheus smoke checks
+smoke: up
+	bash scripts/smoke.sh
+
+## Validate Kubernetes manifests and rendered Helm charts
+validate:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null && \
+	helm repo update prometheus-community >/dev/null && \
+	helm template kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+		--version "$(PROMETHEUS_STACK_VERSION)" --namespace monitoring \
+		--values deploy/monitoring/values.yaml > "$$tmp/monitoring.yaml" && \
+	helm template kueue oci://registry.k8s.io/kueue/charts/kueue \
+		--version "$(KUEUE_VERSION)" --namespace kueue-system \
+		--values deploy/kueue/values.yaml > "$$tmp/kueue.yaml" && \
+	PATH="/usr/local/go/bin:$$PATH" go run github.com/yannh/kubeconform/cmd/kubeconform@$(KUBECONFORM_VERSION) \
+		-strict -ignore-missing-schemas -summary $(MANIFESTS) \
+		"$$tmp/monitoring.yaml" "$$tmp/kueue.yaml"
+
+## Lint README and learning log prose
+lint-docs: ; python scripts/ste-lint.py --baseline 0 README.md LEARNING_LOG.md
