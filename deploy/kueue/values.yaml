@@ -1,0 +1,19 @@
+enablePrometheus: true
+enableCertManager: false
+controllerManager:
+  nodeSelector:
+    pool: platform
+  manager:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+metrics:
+  prometheusNamespace: monitoring
+  serviceMonitor:
+    # shortcut: Kueue's self-signed cert is not verified, upgrade when cert-manager is added.
+    tlsConfig:
+      insecureSkipVerify: true
