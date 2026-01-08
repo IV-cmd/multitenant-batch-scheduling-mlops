@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: object-store-buckets
+  namespace: platform
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: object-store-buckets
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        pool: platform
+      containers:
+        - name: create-buckets
+          image: amazon/aws-cli:2.32.33
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              for bucket in mlflow dvc; do
+                aws s3api head-bucket --bucket "$bucket" --endpoint-url http://minio.platform.svc:9000 \
+                  || aws s3api create-bucket --bucket "$bucket" --endpoint-url http://minio.platform.svc:9000
+              done
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: platform-auth
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: platform-auth
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
