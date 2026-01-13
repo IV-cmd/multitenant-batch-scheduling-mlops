@@ -4,10 +4,8 @@ set -euo pipefail
 root_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root_dir"
 
-fail() {
-  printf 'FAIL: %s\n' "$*" >&2
-  exit 1
-}
+# shellcheck source=scripts/lib.sh
+source scripts/lib.sh
 
 cleanup() {
   status=$?
@@ -20,40 +18,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-workload_for_job() {
-  local job_uid
-  job_uid=$(kubectl -n smoke get job "$1" -o jsonpath='{.metadata.uid}')
-  kubectl -n smoke get workloads.kueue.x-k8s.io \
-    -l "kueue.x-k8s.io/job-uid=$job_uid" \
-    -o jsonpath='{.items[0].metadata.name}'
-}
-
-wait_for_workload() {
-  local job_name=$1
-  local deadline=$((SECONDS + 180))
-  local workload
-  while (( SECONDS < deadline )); do
-    if workload=$(workload_for_job "$job_name" 2>/dev/null) && [[ -n $workload ]]; then
-      printf '%s\n' "$workload"
-      return
-    fi
-    sleep 2
-  done
-  fail "Kueue did not create a Workload for Job $job_name"
-}
-
-condition_status() {
-  kubectl -n smoke get workload "$1" \
-    -o jsonpath="{.status.conditions[?(@.type==\"$2\")].status}"
-}
-
 condition_messages() {
   kubectl -n smoke get workload "$1" \
     -o jsonpath='{.status.conditions[*].message}' |
     tr '[:upper:]' '[:lower:]'
 }
 
-kubectl apply -f kueue/smoke.yaml
+kubectl apply -f kueue/flavors.yaml -f kueue/smoke.yaml
 kubectl -n smoke create configmap mlflow-smoke-source \
   --from-file=mlflow-smoke.py=scripts/mlflow-smoke.py \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -99,11 +70,11 @@ spec:
             name: mlflow-smoke-source
 YAML
 
-workload_a=$(wait_for_workload mlflow-smoke)
+workload_a=$(wait_for_workload smoke mlflow-smoke)
 kubectl -n smoke wait --for=condition=Admitted \
   "workload.kueue.x-k8s.io/$workload_a" --timeout=180s ||
   fail "Job mlflow-smoke Workload was not admitted"
-[[ $(condition_status "$workload_a" Admitted) == True ]] ||
+[[ $(condition_status smoke "$workload_a" Admitted) == True ]] ||
   fail "Job mlflow-smoke Workload did not reach Admitted=True"
 kubectl -n smoke wait --for=condition=complete job/mlflow-smoke --timeout=300s ||
   fail "Job mlflow-smoke did not complete"
@@ -146,13 +117,13 @@ spec:
               memory: 512Mi
 YAML
 
-workload_b=$(wait_for_workload oversized)
+workload_b=$(wait_for_workload smoke oversized)
 deadline=$((SECONDS + 22))
 quota_message_seen=false
 while (( SECONDS < deadline )); do
   suspend=$(kubectl -n smoke get job oversized -o jsonpath='{.spec.suspend}')
   [[ $suspend == true ]] || fail "Job B is not suspended"
-  admitted=$(condition_status "$workload_b" Admitted)
+  admitted=$(condition_status smoke "$workload_b" Admitted)
   [[ $admitted != True ]] || fail "Job B Workload was admitted despite exceeding quota"
   message=$(condition_messages "$workload_b")
   if [[ $message == *quota* ]]; then
