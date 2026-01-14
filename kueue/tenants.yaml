@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: research
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: research
+spec:
+  cohortName: tenants
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: research
+  preemption:
+    reclaimWithinCohort: Any
+    withinClusterQueue: LowerPriority
+  resourceGroups:
+    - coveredResources:
+        - cpu
+        - memory
+      flavors:
+        - name: batch-cpu
+          resources:
+            - name: cpu
+              nominalQuota: "4"
+              borrowingLimit: "4"
+            - name: memory
+              nominalQuota: 4Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: research
+  namespace: research
+spec:
+  clusterQueue: research
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: training
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: training
+spec:
+  cohortName: tenants
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: training
+  preemption:
+    reclaimWithinCohort: Any
+    withinClusterQueue: LowerPriority
+  resourceGroups:
+    - coveredResources:
+        - cpu
+        - memory
+      flavors:
+        - name: batch-cpu
+          resources:
+            - name: cpu
+              nominalQuota: "4"
+              borrowingLimit: "4"
+            - name: memory
+              nominalQuota: 4Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: training
+  namespace: training
+spec:
+  clusterQueue: training
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inference
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: inference
+spec:
+  cohortName: tenants
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: inference
+  preemption:
+    reclaimWithinCohort: Any
+    withinClusterQueue: LowerPriority
+  resourceGroups:
+    - coveredResources:
+        - cpu
+        - memory
+      flavors:
+        - name: batch-cpu
+          resources:
+            - name: cpu
+              nominalQuota: "4"
+              borrowingLimit: "4"
+              # Serving keeps 2 CPU that other tenants can never borrow.
+              lendingLimit: "2"
+            - name: memory
+              nominalQuota: 4Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: inference
+  namespace: inference
+spec:
+  clusterQueue: inference
