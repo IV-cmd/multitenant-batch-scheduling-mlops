@@ -73,3 +73,21 @@ The resource audit found that Prometheus and Alertmanager config-reloader contai
 ### How I fixed it
 
 I added CPU and memory requests and limits for the chart's config-reloader containers.
+
+## Tenant cohort
+
+### What I tried
+
+I created three tenant ClusterQueues in one cohort with borrowing limits, a lending limit, and cohort reclaim.
+I wrote a test that fills the cohort, reclaims quota, and restarts the Kueue controller.
+
+### What failed
+
+My first shared wait helper ran the check through `eval`, so it read the wrong positional arguments.
+ShellCheck could not check the shared helper file because it had no shell directive.
+A test that only passes does not show that the limits cause the result.
+
+### How I fixed it
+
+I replaced the `eval` call with a plain loop and added `# shellcheck shell=bash`.
+I removed the lending limit and the borrowing limits in two control runs, and the test failed each time.

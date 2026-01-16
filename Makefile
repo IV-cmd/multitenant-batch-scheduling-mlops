@@ -12,9 +12,9 @@ MLFLOW_IMAGE := mlflow:3.18.1
 
 MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
-	kueue/smoke.yaml kueue/metrics-rbac.yaml
+	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml
 
-.PHONY: help cluster cluster-delete monitoring kueue storage mlflow up smoke validate lint-docs
+.PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow up smoke cohort-test validate lint-docs
 .NOTPARALLEL: up
 
 ## Show this help
@@ -50,6 +50,11 @@ kueue: monitoring
 		--values deploy/kueue/values.yaml --wait --timeout 600s
 	kubectl apply -f kueue/metrics-rbac.yaml
 	kubectl -n kueue-system rollout status deployment/kueue-controller-manager --timeout=300s
+	kubectl apply -f kueue/flavors.yaml
+
+## Create the research, training, and inference queues in one cohort
+tenants: kueue
+	kubectl apply -f kueue/tenants.yaml
 
 ## Install PostgreSQL and MinIO on the platform pool
 storage: kueue
@@ -71,11 +76,15 @@ mlflow: storage
 	kubectl -n platform rollout status deployment/mlflow --timeout=300s
 
 ## Install every platform component in order
-up: mlflow
+up: mlflow tenants
 
 ## Run the Kueue, MLflow, storage, and Prometheus smoke checks
 smoke: up
 	bash scripts/smoke.sh
+
+## Test cohort borrowing, lending limits, reclaim, and Kueue controller restart
+cohort-test: tenants
+	bash scripts/cohort-test.sh
 
 ## Validate Kubernetes manifests and rendered Helm charts
 validate:

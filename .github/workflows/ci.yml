@@ -57,4 +57,4 @@ jobs:
           docker ps
           sudo sysctl -w fs.inotify.max_user_watches=524288
           sudo sysctl -w fs.inotify.max_user_instances=512
-      - run: make up smoke
+      - run: make up smoke cohort-test
