@@ -1,0 +1,167 @@
+# Applied to every tenant namespace. The submission API adds the Kueue queue label to each pod.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: train-pipeline
+spec:
+  entrypoint: pipeline
+  serviceAccountName: pipeline-runner
+  activeDeadlineSeconds: 3600
+  arguments:
+    parameters:
+      - name: epochs
+        value: "1"
+      - name: learning_rate
+        value: "0.001"
+      - name: batch_size
+        value: "128"
+      - name: min_accuracy
+        value: "0.8"
+  templateDefaults:
+    container:
+      image: trainer:0.1.0
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: TENANT
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: CPU_LIMIT
+          valueFrom:
+            resourceFieldRef:
+              resource: limits.cpu
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.platform:5000
+        - name: DVC_S3_ENDPOINT
+          value: http://minio.platform.svc:9000
+        - name: AWS_DEFAULT_REGION
+          value: us-east-1
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: object-store
+              key: AWS_ACCESS_KEY_ID
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: object-store
+              key: AWS_SECRET_ACCESS_KEY
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "1"
+          memory: 512Mi
+  templates:
+    - name: pipeline
+      steps:
+        - - name: ingest
+            template: ingest
+        - - name: preprocess
+            template: preprocess
+            arguments:
+              parameters:
+                - name: raw_md5
+                  value: "{{steps.ingest.outputs.parameters.raw_md5}}"
+        - - name: train
+            template: train
+            arguments:
+              parameters:
+                - name: processed_md5
+                  value: "{{steps.preprocess.outputs.parameters.processed_md5}}"
+        - - name: register
+            template: register
+            arguments:
+              parameters:
+                - name: run_id
+                  value: "{{steps.train.outputs.parameters.run_id}}"
+
+    - name: ingest
+      # Most ingest failures are network errors, so every failure gets a retry.
+      retryStrategy:
+        limit: "2"
+        retryPolicy: Always
+      container:
+        command: [python, -m, pipeline.ingest]
+      outputs:
+        parameters:
+          - name: raw_md5
+            valueFrom:
+              path: /tmp/outputs/raw_md5
+
+    - name: preprocess
+      # Retry only pod-level errors such as eviction. A code error fails the same way again.
+      retryStrategy:
+        limit: "2"
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: raw_md5
+      container:
+        command: [python, -m, pipeline.preprocess, --raw-md5, "{{inputs.parameters.raw_md5}}"]
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+      outputs:
+        parameters:
+          - name: processed_md5
+            valueFrom:
+              path: /tmp/outputs/processed_md5
+
+    - name: train
+      # Retry only pod-level errors such as eviction. A code error fails the same way again.
+      retryStrategy:
+        limit: "2"
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: processed_md5
+      container:
+        command:
+          - python
+          - -m
+          - pipeline.train
+          - --processed-md5
+          - "{{inputs.parameters.processed_md5}}"
+          - --epochs
+          - "{{workflow.parameters.epochs}}"
+          - --learning-rate
+          - "{{workflow.parameters.learning_rate}}"
+          - --batch-size
+          - "{{workflow.parameters.batch_size}}"
+        resources:
+          requests:
+            cpu: "2"
+            memory: 2Gi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      outputs:
+        parameters:
+          - name: run_id
+            valueFrom:
+              path: /tmp/outputs/run_id
+
+    - name: register
+      inputs:
+        parameters:
+          - name: run_id
+      container:
+        command:
+          - python
+          - -m
+          - pipeline.register
+          - --run-id
+          - "{{inputs.parameters.run_id}}"
+          - --min-accuracy
+          - "{{workflow.parameters.min_accuracy}}"
+      outputs:
+        parameters:
+          - name: model_version
+            valueFrom:
+              path: /tmp/outputs/model_version

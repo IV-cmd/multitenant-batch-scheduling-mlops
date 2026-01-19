@@ -5,16 +5,20 @@ KUBECTL_VERSION := v1.37.4
 HELM_VERSION := v3.22.2
 PROMETHEUS_STACK_VERSION := 96.2.1
 KUEUE_VERSION := 0.21.1
+ARGO_WORKFLOWS_CHART_VERSION := 2.0.21
 KUBECONFORM_VERSION := v0.7.0
 CLUSTER_NAME := batch-lab
 MINIO_IMAGE := minio:2025-10-15
 MLFLOW_IMAGE := mlflow:3.18.1
+TRAINER_IMAGE := trainer:0.1.0
+TENANTS := research training inference
 
 MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
-	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml
+	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml \
+	deploy/pipeline/workflow-template.yaml
 
-.PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow up smoke cohort-test validate lint-docs
+.PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline up smoke cohort-test validate lint-docs
 .NOTPARALLEL: up
 
 ## Show this help
@@ -75,8 +79,22 @@ mlflow: storage
 	kubectl apply -f deploy/mlflow.yaml
 	kubectl -n platform rollout status deployment/mlflow --timeout=300s
 
+## Install Argo Workflows and the training pipeline in each tenant namespace
+pipeline: mlflow tenants
+	helm repo add argo https://argoproj.github.io/argo-helm --force-update
+	helm repo update argo
+	helm upgrade --install argo-workflows argo/argo-workflows \
+		--version "$(ARGO_WORKFLOWS_CHART_VERSION)" --namespace argo --create-namespace \
+		--values deploy/argo/values.yaml --wait --timeout 600s
+	docker build -f images/trainer/Dockerfile -t "$(TRAINER_IMAGE)" .
+	# The 2GB trainer image only runs on batch nodes, so load it nowhere else.
+	kind load docker-image "$(TRAINER_IMAGE)" --name "$(CLUSTER_NAME)" \
+		--nodes "$$(kubectl get nodes -l pool=batch -o jsonpath='{.items[*].metadata.name}' | tr ' ' ,)"
+	bash scripts/ensure-pipeline-secrets.sh
+	for tenant in $(TENANTS); do kubectl -n "$$tenant" apply -f deploy/pipeline/workflow-template.yaml; done
+
 ## Install every platform component in order
-up: mlflow tenants
+up: pipeline
 
 ## Run the Kueue, MLflow, storage, and Prometheus smoke checks
 smoke: up
@@ -97,9 +115,14 @@ validate:
 	helm template kueue oci://registry.k8s.io/kueue/charts/kueue \
 		--version "$(KUEUE_VERSION)" --namespace kueue-system \
 		--values deploy/kueue/values.yaml > "$$tmp/kueue.yaml" && \
+	helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null && \
+	helm repo update argo >/dev/null && \
+	helm template argo-workflows argo/argo-workflows \
+		--version "$(ARGO_WORKFLOWS_CHART_VERSION)" --namespace argo \
+		--values deploy/argo/values.yaml > "$$tmp/argo.yaml" && \
 	PATH="/usr/local/go/bin:$$PATH" go run github.com/yannh/kubeconform/cmd/kubeconform@$(KUBECONFORM_VERSION) \
 		-strict -ignore-missing-schemas -summary $(MANIFESTS) \
-		"$$tmp/monitoring.yaml" "$$tmp/kueue.yaml"
+		"$$tmp/monitoring.yaml" "$$tmp/kueue.yaml" "$$tmp/argo.yaml"
 
 ## Lint README and learning log prose
 lint-docs: ; python scripts/ste-lint.py --baseline 0 README.md LEARNING_LOG.md

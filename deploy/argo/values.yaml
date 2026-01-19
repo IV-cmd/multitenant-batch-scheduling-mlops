@@ -1,0 +1,34 @@
+images:
+  pullPolicy: IfNotPresent
+crds:
+  # Minified CRDs install with the chart and need no extra installer Job.
+  full: false
+controller:
+  workflowNamespaces:
+    - research
+    - training
+    - inference
+  nodeSelector:
+    pool: platform
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+# Kueue counts the executor containers in every step pod, so they need small, fixed requests.
+executor:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+workflow:
+  serviceAccount:
+    create: true
+    name: pipeline-runner
+server:
+  enabled: false
