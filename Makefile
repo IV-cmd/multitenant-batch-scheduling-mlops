@@ -11,14 +11,16 @@ CLUSTER_NAME := batch-lab
 MINIO_IMAGE := minio:2025-10-15
 MLFLOW_IMAGE := mlflow:3.18.1
 TRAINER_IMAGE := trainer:0.1.0
+API_IMAGE := submit-api:0.1.0
 TENANTS := research training inference
 
 MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
 	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml \
-	deploy/pipeline/workflow-template.yaml
+	deploy/pipeline/workflow-template.yaml deploy/api.yaml
 
-.PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline up smoke cohort-test validate lint-docs
+.PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline api up smoke cohort-test \
+	unit-test validate lint-docs
 .NOTPARALLEL: up
 
 ## Show this help
@@ -93,8 +95,16 @@ pipeline: mlflow tenants
 	bash scripts/ensure-pipeline-secrets.sh
 	for tenant in $(TENANTS); do kubectl -n "$$tenant" apply -f deploy/pipeline/workflow-template.yaml; done
 
+## Build and deploy the run submission API and its outbox dispatcher
+api: pipeline
+	docker build -f images/api/Dockerfile -t "$(API_IMAGE)" .
+	kind load docker-image "$(API_IMAGE)" --name "$(CLUSTER_NAME)"
+	kubectl apply -f deploy/api.yaml
+	kubectl -n platform rollout status deployment/submit-api --timeout=300s
+	kubectl -n platform rollout status deployment/submit-dispatcher --timeout=300s
+
 ## Install every platform component in order
-up: pipeline
+up: api
 
 ## Run the Kueue, MLflow, storage, and Prometheus smoke checks
 smoke: up
@@ -103,6 +113,9 @@ smoke: up
 ## Test cohort borrowing, lending limits, reclaim, and Kueue controller restart
 cohort-test: tenants
 	bash scripts/cohort-test.sh
+
+## Run the API unit tests against the PostgreSQL server in the PG* variables
+unit-test: ; cd api && python -m pytest -q tests
 
 ## Validate Kubernetes manifests and rendered Helm charts
 validate:
