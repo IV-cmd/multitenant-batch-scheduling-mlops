@@ -20,7 +20,7 @@ MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/pipeline/workflow-template.yaml deploy/api.yaml
 
 .PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline api up smoke cohort-test \
-	unit-test validate lint-docs
+	pipeline-test unit-test validate lint-docs
 .NOTPARALLEL: up
 
 ## Show this help
@@ -113,6 +113,10 @@ smoke: up
 ## Test cohort borrowing, lending limits, reclaim, and Kueue controller restart
 cohort-test: tenants
 	bash scripts/cohort-test.sh
+
+## Submit a training run through the API and follow it to a registered model
+pipeline-test: api
+	bash scripts/pipeline-test.sh
 
 ## Run the API unit tests against the PostgreSQL server in the PG* variables
 unit-test: ; cd api && python -m pytest -q tests

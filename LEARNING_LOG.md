@@ -91,3 +91,30 @@ A test that only passes does not show that the limits cause the result.
 
 I replaced the `eval` call with a plain loop and added `# shellcheck shell=bash`.
 I removed the lending limit and the borrowing limits in two control runs, and the test failed each time.
+
+## Training pipeline and submission API
+
+### What I tried
+
+I built a four-step Argo pipeline that passes DVC hashes between steps and registers the model in MLflow.
+I built an API that writes each run and an outbox row in one transaction.
+A dispatcher creates the Workflow from the outbox row.
+I labelled every step pod with the tenant LocalQueue so Kueue admits it.
+
+### What failed
+
+The trainer image did not include NumPy and pandas, and the MLflow PyTorch module imports both.
+MLflow 3 saves PyTorch models in the pt2 format, which needs a tensor input example and a tensor signature.
+A retry strategy in the template defaults also applied to the steps template, so the full pipeline ran again.
+YAML anchors do not work across documents, so `kubectl apply` rejected the dispatcher Deployment.
+My wait check expanded `$(...)` one time before the loop, so it never saw the new value.
+I passed every pod object to `jq --argjson`, and the argument list was too long.
+
+### How I fixed it
+
+I added NumPy and pandas to the trainer image and gave `log_model` an explicit tensor signature.
+I set a retry strategy on each step that needs one.
+Code errors in preprocess and train do not retry, because they fail the same way again.
+I wrote the dispatcher environment in full and wrapped the wait check in a function.
+I compare pod UIDs with `grep -F` instead of `jq`.
+
