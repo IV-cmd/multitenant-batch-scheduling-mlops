@@ -7,13 +7,18 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text()
 
 
 def connect() -> psycopg.Connection:
-    # shortcut: one connection per request, add psycopg_pool before the load test.
     return psycopg.connect(row_factory=dict_row, connect_timeout=5)
+
+
+def make_pool() -> ConnectionPool:
+    # kwargs forwards the PG* environment to every connection the pool opens.
+    return ConnectionPool(kwargs={"row_factory": dict_row, "connect_timeout": 5}, open=False)
 
 
 def ensure_schema() -> None:

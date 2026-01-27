@@ -1,0 +1,36 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kueue-capacity
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: kueue-capacity
+      rules:
+        - alert: ClusterQueueCpuSaturation
+          expr: sum by (cluster_queue) (kueue_cluster_queue_resource_usage{resource="cpu"})
+                / sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{resource="cpu"}) > 0.9
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ClusterQueue {{ $labels.cluster_queue }} CPU is above 90% of nominal quota"
+            description: "Usage has exceeded 90% of nominal quota for 15 minutes. Jobs in this queue will queue longer or rely on borrowing."
+        - alert: ClusterQueueWorkloadsStuck
+          expr: max by (cluster_queue) (kueue_pending_workloads{status="inadmissible"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Workloads in {{ $labels.cluster_queue }} are inadmissible"
+            description: "A workload has been pending inadmissible for 10 minutes, which usually means it can never fit the quota or the flavor."
+        - alert: ClusterQueueAdmissionWaitHigh
+          expr: histogram_quantile(0.95, sum by (cluster_queue, le) (rate(kueue_admission_wait_time_seconds_bucket[15m]))) > 300
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Admission wait in {{ $labels.cluster_queue }} exceeds 5 minutes"
+            description: "The p95 admission wait has exceeded 300 seconds for 15 minutes. Tenants are waiting too long for their quota."

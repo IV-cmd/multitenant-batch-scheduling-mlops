@@ -1,0 +1,34 @@
+# A dedicated queue for the queueing-strategy experiment. No cohort: one queue admits on its own quota.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: experiment
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: experiment
+spec:
+  queueingStrategy: StrictFIFO
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: experiment
+  resourceGroups:
+    - coveredResources:
+        - cpu
+        - memory
+      flavors:
+        - name: batch-cpu
+          resources:
+            - name: cpu
+              nominalQuota: "6"
+            - name: memory
+              nominalQuota: 6Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: experiment
+  namespace: experiment
+spec:
+  clusterQueue: experiment

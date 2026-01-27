@@ -17,3 +17,9 @@ metrics:
     # shortcut: Kueue's self-signed cert is not verified, upgrade when cert-manager is added.
     tlsConfig:
       insecureSkipVerify: true
+
+# Cluster-queue resource usage and nominal quota are off by default; the capacity dashboard needs them.
+managerConfig:
+  structuredOverrides:
+    metrics:
+      enableClusterQueueResources: true

@@ -11,7 +11,7 @@ else
   temp_dir=$(mktemp -d)
   trap 'rm -rf "$temp_dir"' EXIT
   for tenant in "${tenants[@]}"; do
-    openssl rand -hex 32 > "$temp_dir/$tenant"
+    openssl rand -hex 32 | tr -d "\n" > "$temp_dir/$tenant"
   done
   kubectl -n platform create secret generic api-keys --from-file="$temp_dir"
 fi

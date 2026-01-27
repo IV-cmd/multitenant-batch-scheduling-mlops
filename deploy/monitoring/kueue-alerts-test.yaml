@@ -1,0 +1,47 @@
+rule_files:
+  - extracted-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kueue_cluster_queue_resource_usage{cluster_queue="training", resource="cpu"}'
+        values: '4x30'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="training", resource="cpu"}'
+        values: '4x30'
+      - series: 'kueue_pending_workloads{cluster_queue="training", status="inadmissible"}'
+        values: '1x30'
+      - series: 'kueue_admission_wait_time_seconds_bucket{cluster_queue="training", le="1"}'
+        values: '0+0x30'
+      - series: 'kueue_admission_wait_time_seconds_bucket{cluster_queue="training", le="600"}'
+        values: '0+0x30'
+      - series: 'kueue_admission_wait_time_seconds_bucket{cluster_queue="training", le="+Inf"}'
+        values: '100+1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ClusterQueueCpuSaturation
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster_queue: training
+            exp_annotations:
+              summary: "ClusterQueue training CPU is above 90% of nominal quota"
+              description: "Usage has exceeded 90% of nominal quota for 15 minutes. Jobs in this queue will queue longer or rely on borrowing."
+      - eval_time: 10m
+        alertname: ClusterQueueWorkloadsStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster_queue: training
+            exp_annotations:
+              summary: "Workloads in training are inadmissible"
+              description: "A workload has been pending inadmissible for 10 minutes, which usually means it can never fit the quota or the flavor."
+      # rate() first yields a value at 1m, so a 15m `for` can only fire after 16m.
+      - eval_time: 20m
+        alertname: ClusterQueueAdmissionWaitHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster_queue: training
+            exp_annotations:
+              summary: "Admission wait in training exceeds 5 minutes"
+              description: "The p95 admission wait has exceeded 300 seconds for 15 minutes. Tenants are waiting too long for their quota."

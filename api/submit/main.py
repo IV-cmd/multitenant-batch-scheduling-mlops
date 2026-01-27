@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict, Field
+from psycopg_pool import PoolTimeout
 
 from submit import db, workflows
 
@@ -38,8 +39,11 @@ def tenant_for(authorization: str = Header(default="")) -> str:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    app.state.pool = db.make_pool()
+    app.state.pool.open()
     db.ensure_schema()
     yield
+    app.state.pool.close()
 
 
 app = FastAPI(title="Run submission API", lifespan=lifespan)
@@ -60,8 +64,11 @@ def submit_run(
     idempotency_key: str = Header(min_length=1, max_length=128),
 ) -> dict:
     params = body.model_dump()
-    with db.connect() as conn:
-        run, created = db.create_run(conn, tenant, idempotency_key, params)
+    try:
+        with app.state.pool.connection(timeout=5) as conn:
+            run, created = db.create_run(conn, tenant, idempotency_key, params)
+    except PoolTimeout as error:
+        raise HTTPException(503, "database connection pool is exhausted, retry") from error
     if run["request_hash"] != db.request_hash(params):
         raise HTTPException(422, "Idempotency-Key was already used with a different request body")
     if not created:
@@ -71,7 +78,7 @@ def submit_run(
 
 @app.get("/v1/runs/{run_id}")
 def get_run(run_id: UUID, tenant: str = Depends(tenant_for)) -> dict:
-    with db.connect() as conn:
+    with app.state.pool.connection(timeout=5) as conn:
         run = db.get_run(conn, tenant, run_id)
     # Another tenant's run gets the same 404 as a missing run.
     if run is None:

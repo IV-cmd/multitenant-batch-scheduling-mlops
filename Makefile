@@ -16,11 +16,11 @@ TENANTS := research training inference
 
 MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
-	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml \
-	deploy/pipeline/workflow-template.yaml deploy/api.yaml
+	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml kueue/experiment.yaml \
+	deploy/pipeline/workflow-template.yaml deploy/api.yaml deploy/monitoring/kueue-alerts.yaml
 
 .PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline api up smoke cohort-test \
-	pipeline-test unit-test validate lint-docs
+	pipeline-test unit-test fifo-experiment alert-test validate lint-docs
 .NOTPARALLEL: up
 
 ## Show this help
@@ -48,6 +48,10 @@ monitoring: cluster
 	helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
 		--version "$(PROMETHEUS_STACK_VERSION)" --namespace monitoring --create-namespace \
 		--values deploy/monitoring/values.yaml --wait --timeout 600s
+	kubectl create configmap batch-capacity-dashboard --namespace monitoring \
+		--from-file=batch-capacity.json=deploy/monitoring/dashboards/batch-capacity.json \
+		--dry-run=client -o yaml | kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
+	kubectl apply -f deploy/monitoring/kueue-alerts.yaml
 
 ## Install Kueue and its metrics access rules
 kueue: monitoring
@@ -140,6 +144,26 @@ validate:
 	PATH="/usr/local/go/bin:$$PATH" go run github.com/yannh/kubeconform/cmd/kubeconform@$(KUBECONFORM_VERSION) \
 		-strict -ignore-missing-schemas -summary $(MANIFESTS) \
 		"$$tmp/monitoring.yaml" "$$tmp/kueue.yaml" "$$tmp/argo.yaml"
+
+## Run the queueing-strategy experiment with both strategies and compare the results
+fifo-experiment: kueue
+	kubectl apply -f kueue/experiment.yaml
+	kubectl patch clusterqueue experiment --type merge -p '{"spec":{"queueingStrategy":"StrictFIFO"}}'
+	python3 loadgen/generator.py --seed 5 --out /tmp/fifo-strict.json
+	kubectl patch clusterqueue experiment --type merge -p '{"spec":{"queueingStrategy":"BestEffortFIFO"}}'
+	python3 loadgen/generator.py --seed 5 --out /tmp/fifo-besteffort.json
+	python3 loadgen/compare.py /tmp/fifo-strict.json /tmp/fifo-besteffort.json
+
+## Test the Prometheus alert rules with promtool
+alert-test:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	python3 -c "import yaml; \
+	  yaml.safe_dump({'groups': yaml.safe_load(open('deploy/monitoring/kueue-alerts.yaml'))['spec']['groups']}, \
+	  open('$$tmp/extracted-rules.yaml', 'w'))" && \
+	cp deploy/monitoring/kueue-alerts-test.yaml "$$tmp/" && \
+	chmod 755 "$$tmp" && chmod 644 "$$tmp"/*.yaml && \
+	docker run --rm --entrypoint promtool -v "$$tmp:/rules" -w /rules \
+	  quay.io/prometheus/prometheus:v3.17.0-distroless test rules kueue-alerts-test.yaml
 
 ## Lint README and learning log prose
 lint-docs: ; python scripts/ste-lint.py --baseline 0 README.md LEARNING_LOG.md
