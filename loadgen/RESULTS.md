@@ -39,3 +39,5 @@ apart — never overlapping. Actual load was ~42% of quota and every wait
 measured zero, correctly: there was nothing to queue for. The experiment
 parameters are the experiment. Seed 5 was chosen by scanning for large-job
 density, a real cluster in the arrival times, and 90+% mean load.
+
+![measured comparison](fifo-comparison.png)
