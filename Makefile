@@ -12,12 +12,15 @@ MINIO_IMAGE := minio:2025-10-15
 MLFLOW_IMAGE := mlflow:3.18.1
 TRAINER_IMAGE := trainer:0.1.0
 API_IMAGE := submit-api:0.1.0
+DRIFT_IMAGE := drift:0.1.0
 TENANTS := research training inference
 
 MANIFESTS := deploy/storage/namespace.yaml deploy/storage/postgres.yaml \
 	deploy/storage/minio.yaml deploy/storage/buckets.yaml deploy/mlflow.yaml \
 	kueue/flavors.yaml kueue/smoke.yaml kueue/tenants.yaml kueue/metrics-rbac.yaml kueue/experiment.yaml \
-	deploy/pipeline/workflow-template.yaml deploy/api.yaml deploy/monitoring/kueue-alerts.yaml
+	deploy/pipeline/workflow-template.yaml deploy/api.yaml deploy/monitoring/kueue-alerts.yaml \
+	deploy/monitoring/drift-alert.yaml deploy/serving/serve.yaml deploy/serving/drift.yaml \
+	deploy/serving/retrain-hook.yaml
 
 .PHONY: help cluster cluster-delete monitoring kueue tenants storage mlflow pipeline api up smoke cohort-test \
 	pipeline-test unit-test fifo-experiment alert-test validate lint-docs

@@ -1,0 +1,88 @@
+# Model serving in the inference namespace. Kueue admits the Deployment's pods,
+# so inference traffic competes for the same cohort quota as training jobs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-serve
+  namespace: inference
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: model-serve
+  template:
+    metadata:
+      labels:
+        app: model-serve
+        kueue.x-k8s.io/queue-name: inference
+    spec:
+      containers:
+        - name: serve
+          image: trainer:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, pipeline.serve]
+          env:
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.platform:5000
+            - name: MLFLOW_S3_ENDPOINT_URL
+              value: http://minio.platform.svc:9000
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: object-store
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: object-store
+                  key: AWS_SECRET_ACCESS_KEY
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-serve
+  namespace: inference
+  labels:
+    app: model-serve
+spec:
+  selector:
+    app: model-serve
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: model-serve
+  namespace: inference
+  labels:
+    app: model-serve
+spec:
+  selector:
+    matchLabels:
+      app: model-serve
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
