@@ -65,6 +65,22 @@ prometheus:
     serviceMonitorNamespaceSelector: {}
     podMonitorNamespaceSelector: {}
 alertmanager:
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: retrain-hook
+      group_by: [alertname]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+    receivers:
+      - name: retrain-hook
+        webhook_configs:
+          - url: http://retrain-hook.platform:8080/alert
+            send_resolved: false
+      # the chart templates a Watchdog route at this receiver; dropping it breaks the operator's validation
+      - name: "null"
   alertmanagerSpec:
     nodeSelector:
       pool: platform

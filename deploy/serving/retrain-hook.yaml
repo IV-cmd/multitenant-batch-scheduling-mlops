@@ -1,0 +1,60 @@
+# The retrain hook lives on the platform pool: it is control plane, not tenant work.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retrain-hook
+  namespace: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: retrain-hook
+  template:
+    metadata:
+      labels:
+        app: retrain-hook
+    spec:
+      nodeSelector:
+        pool: platform
+      containers:
+        - name: hook
+          image: submit-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, submit.retrain_hook]
+          volumeMounts:
+            - name: tenant-keys
+              mountPath: /etc/tenant-keys
+              readOnly: true
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+      volumes:
+        - name: tenant-keys
+          secret:
+            secretName: api-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retrain-hook
+  namespace: platform
+  labels:
+    app: retrain-hook
+spec:
+  selector:
+    app: retrain-hook
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

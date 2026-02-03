@@ -1,0 +1,41 @@
+# Drift wiring: the CronJob pushes evidently_drift_share to the pushgateway,
+# this rule fires when the share stays high, and Alertmanager posts to the
+# retrain hook, which submits a training run through the normal API.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: drift-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: drift
+      rules:
+        - alert: DriftDetected
+          # Half of the per-image statistics drifted. The for window means one
+          # lucky bad batch cannot retrain the model; a persistent shift can.
+          expr: evidently_drift_share > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: serving input distribution drifted from the reference test split
+            runbook: >-
+              Check evidently_serving_samples first: drift on a handful of requests
+              is noise. If the share stays above 0.5 with hundreds of samples, the
+              retrain hook has already been called; watch the training namespace
+              for the workflow and confirm a new model version appears in MLflow.
+        - alert: DriftMonitorStale
+          # Silence is also a failure: if the drift job stops reporting, drift
+          # can grow unnoticed. Pushgateway holds the last push, so compare timestamps.
+          expr: time() - push_time_seconds{job="evidently-drift"} > 3 * 3600
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: the drift detection job has not reported in over three hours
+            runbook: >-
+              Check the evidently-drift CronJob in the inference namespace:
+              kubectl -n inference get jobs. A job failing to reach the serving
+              pods or the pushgateway leaves the same signature.
