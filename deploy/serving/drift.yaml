@@ -1,0 +1,137 @@
+# The drift job reads serving pod IPs to collect every pod's sample buffer.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: evidently-drift
+  namespace: inference
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: evidently-drift
+  namespace: inference
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: evidently-drift
+  namespace: inference
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: evidently-drift
+subjects:
+  - kind: ServiceAccount
+    name: evidently-drift
+---
+# Batch job metrics cannot be scraped: the pod is gone before Prometheus arrives.
+# They are pushed to the pushgateway, which Prometheus scrapes instead.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pushgateway
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pushgateway
+  template:
+    metadata:
+      labels:
+        app: pushgateway
+    spec:
+      nodeSelector:
+        pool: platform
+      containers:
+        - name: pushgateway
+          image: prom/pushgateway:v1.11.2
+          ports:
+            - name: http
+              containerPort: 9091
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pushgateway
+  namespace: monitoring
+  labels:
+    app: pushgateway
+spec:
+  selector:
+    app: pushgateway
+  ports:
+    - name: http
+      port: 9091
+      targetPort: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pushgateway
+  namespace: monitoring
+  labels:
+    app: pushgateway
+spec:
+  selector:
+    matchLabels:
+      app: pushgateway
+  endpoints:
+    - port: http
+      interval: 15s
+      # Pushed metrics already carry their own job label; keep it instead of
+      # letting Prometheus overwrite it with the scrape job.
+      honorLabels: true
+---
+# Drift detection: every hour, compare recent serving inputs with the reference
+# test split and push the result. Run manually for the demo with:
+#   kubectl -n inference create job --from=cronjob/evidently-drift drift-manual
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: evidently-drift
+  namespace: inference
+spec:
+  schedule: "7 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        kueue.x-k8s.io/queue-name: inference
+    spec:
+      template:
+        metadata:
+          labels:
+            app: evidently-drift
+        spec:
+          serviceAccountName: evidently-drift
+          restartPolicy: Never
+          containers:
+            - name: drift
+              image: drift:0.1.0
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: SERVING_URL
+                  value: http://model-serve.inference:8080
+                - name: PUSHGATEWAY
+                  value: pushgateway.monitoring:9091
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 512Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
