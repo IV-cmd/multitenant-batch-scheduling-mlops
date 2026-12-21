@@ -26,7 +26,7 @@ spec:
               nominalQuota: "4"
               borrowingLimit: "4"
             - name: memory
-              nominalQuota: 4Gi
+              nominalQuota: 12Gi
     - coveredResources:
         - nvidia.com/gpu
       flavors:
@@ -72,7 +72,7 @@ spec:
               nominalQuota: "4"
               borrowingLimit: "4"
             - name: memory
-              nominalQuota: 4Gi
+              nominalQuota: 12Gi
     - coveredResources:
         - nvidia.com/gpu
       flavors:
@@ -120,7 +120,7 @@ spec:
               # Serving keeps 2 CPU that other tenants can never borrow.
               lendingLimit: "2"
             - name: memory
-              nominalQuota: 4Gi
+              nominalQuota: 12Gi
     - coveredResources:
         - nvidia.com/gpu
       flavors:

@@ -170,3 +170,16 @@ alert-test:
 
 ## Lint README and learning log prose
 lint-docs: ; python scripts/ste-lint.py --baseline 0 README.md LEARNING_LOG.md
+
+## Build the slurm node image and start the containerised cluster
+slurm:
+	docker build -f images/slurm/Dockerfile -t slurm-lab:0.1.0 .
+	cd slurm && docker compose up -d
+	./slurm/bootstrap.sh
+
+## Stop the slurm cluster
+slurm-down: ; cd slurm && docker compose down
+
+## Run the sweep on one scheduler+device, e.g. make sweep-run S=kueue D=gpu
+sweep-run:
+	python sweep/sweep.py submit --scheduler $(S) --device $(D)
