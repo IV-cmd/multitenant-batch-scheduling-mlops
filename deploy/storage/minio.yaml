@@ -4,15 +4,19 @@ metadata:
   name: minio
   namespace: platform
 spec:
+  # NodePort so slurm jobs can pull dvc data versions
+  type: NodePort
   selector:
     app: minio
   ports:
     - name: s3
       port: 9000
       targetPort: s3
+      nodePort: 30900
     - name: console
       port: 9001
       targetPort: console
+      nodePort: 30901
 ---
 apiVersion: apps/v1
 kind: StatefulSet

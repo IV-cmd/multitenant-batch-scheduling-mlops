@@ -4,12 +4,15 @@ metadata:
   name: mlflow
   namespace: platform
 spec:
+  # NodePort so the containerised slurm cluster can track runs here
+  type: NodePort
   selector:
     app: mlflow
   ports:
     - name: http
       port: 5000
       targetPort: http
+      nodePort: 30500
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -48,7 +51,7 @@ spec:
             - s3://mlflow
             - --serve-artifacts
             - --allowed-hosts
-            - mlflow.platform,mlflow.platform:5000,mlflow.platform.svc.cluster.local:5000
+            - mlflow.platform,mlflow.platform:5000,mlflow.platform.svc.cluster.local:5000,172.18.0.4,172.18.0.4:30500
           ports:
             - name: http
               containerPort: 5000
