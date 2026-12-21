@@ -1,2 +1,5 @@
 __pycache__/
+slurm/data/
 slurm/data/.aws-env
+slurm/debs/
+slurm/rt/
