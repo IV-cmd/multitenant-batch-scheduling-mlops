@@ -13,7 +13,7 @@ def run(*cmd: str) -> None:
 
 
 def init_dvc() -> None:
-    run("dvc", "init", "--no-scm", "--quiet")
+    run("dvc", "init", "--no-scm")
     run("dvc", "remote", "add", "--default", "store", "s3://dvc/fashion-mnist")
     run("dvc", "remote", "modify", "store", "endpointurl", os.environ["DVC_S3_ENDPOINT"])
 
@@ -30,7 +30,7 @@ def push(name: str) -> str:
 def pull(name: str, md5: str) -> Path:
     """Download the exact data version that an earlier step pushed."""
     (WORKDIR / f"{name}.dvc").write_text(f"outs:\n- md5: {md5}\n  path: {name}\n  hash: md5\n")
-    run("dvc", "pull", "--quiet", f"{name}.dvc")
+    run("dvc", "pull", f"{name}.dvc")
     return WORKDIR / name
 
 

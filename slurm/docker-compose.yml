@@ -9,56 +9,76 @@ services:
     networks: [slurm-net]
 
   slurmdbd:
-    build:
-      context: ..
-      dockerfile: images/slurm/Dockerfile
-    image: slurm-lab:0.1.0
+    image: trainer:0.1.0
+    entrypoint: [/bin/bash, /node-entry.sh]
+    user: "0"
     hostname: slurmdbd
     environment:
       ROLE: slurmdbd
     volumes:
       - ./etc:/shared-etc:ro
+      - ./rt:/opt/slurm-rt:ro
+      - ./bin/node-entry.sh:/node-entry.sh:ro
       - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/slurm/data:/data
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/pipeline:/app/pipeline:ro
     networks: [slurm-net, kind]
     depends_on: [mariadb]
 
   slurmctld:
-    image: slurm-lab:0.1.0
+    image: trainer:0.1.0
+    entrypoint: [/bin/bash, /node-entry.sh]
+    user: "0"
     hostname: slurmctld
     environment:
       ROLE: slurmctld
     volumes:
       - ./etc:/shared-etc:ro
+      - ./rt:/opt/slurm-rt:ro
+      - ./bin/node-entry.sh:/node-entry.sh:ro
       - slurmctld-state:/var/spool/slurmctld
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/slurm/data:/data
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/pipeline:/app/pipeline:ro
     networks: [slurm-net]
     depends_on: [slurmdbd]
 
   c1:
-    image: slurm-lab:0.1.0
+    image: trainer:0.1.0
+    entrypoint: [/bin/bash, /node-entry.sh]
+    user: "0"
 
     hostname: c1
     environment:
       ROLE: slurmd
     volumes:
       - ./etc:/shared-etc:ro
+      - ./rt:/opt/slurm-rt:ro
+      - ./bin/node-entry.sh:/node-entry.sh:ro
       - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/slurm/data:/data
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/pipeline:/app/pipeline:ro
     networks: [slurm-net, kind]
     depends_on: [slurmctld]
 
   c2:
-    image: slurm-lab:0.1.0
+    image: trainer:0.1.0
+    entrypoint: [/bin/bash, /node-entry.sh]
+    user: "0"
 
     hostname: c2
     environment:
       ROLE: slurmd
     volumes:
       - ./etc:/shared-etc:ro
+      - ./rt:/opt/slurm-rt:ro
+      - ./bin/node-entry.sh:/node-entry.sh:ro
       - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/slurm/data:/data
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/pipeline:/app/pipeline:ro
     networks: [slurm-net, kind]
     depends_on: [slurmctld]
 
   g1:
-    image: slurm-lab:0.1.0
+    image: trainer:0.1.0
+    entrypoint: [/bin/bash, /node-entry.sh]
+    user: "0"
 
     hostname: g1
     environment:
@@ -67,7 +87,10 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: all
     volumes:
       - ./etc:/shared-etc:ro
+      - ./rt:/opt/slurm-rt:ro
+      - ./bin/node-entry.sh:/node-entry.sh:ro
       - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/slurm/data:/data
+      - /home/ubuntu/repos/multitenant-batch-scheduling-mlops/pipeline:/app/pipeline:ro
     networks: [slurm-net, kind]
     depends_on: [slurmctld]
     runtime: nvidia

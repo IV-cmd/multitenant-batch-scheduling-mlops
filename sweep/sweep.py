@@ -101,7 +101,7 @@ def slurm_script(cfg, device):
 #SBATCH --partition={partition}
 {gres}#SBATCH --cpus-per-task=2
 #SBATCH --output=/data/{name}.out
-source /data/.aws-env
+set -a; source /data/.aws-env; set +a
 export TENANT=sweep-slurm
 export CPU_LIMIT=2
 export MLFLOW_TRACKING_URI=http://{KIND_NODE_IP}:30500

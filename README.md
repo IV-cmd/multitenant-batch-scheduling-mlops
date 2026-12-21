@@ -102,28 +102,18 @@ per-pod memory and the service round-robins.
 - Serving inference runs row by row: mlflow traces the torch model with a batch-1 guard.
 - The drift comparison uses at most 1000 recent samples per pod and no traffic weighting.
 
-## GPU scheduling and the SLURM comparison (M5, partially measured)
+## GPU scheduling and the SLURM comparison
 
-A Tesla T4 is attached to the kind cluster through the full production path:
-host driver -> privileged kind worker -> NVIDIA device plugin with time-slicing
-(one card advertised as four `nvidia.com/gpu`) -> a `batch-gpu` ResourceFlavor
-sharing the tenants cohort, with DCGM metrics in Prometheus. The training step
-selects cuda when a GPU is allocated; the same torch build (2.14.1+cu126) runs
-on both paths.
+The same hyperparameter sweep runs on both schedulers and both devices.
+The T4 is attached to the kind cluster through the NVIDIA device plugin with
+time-slicing (1 physical GPU advertised as 4 `nvidia.com/gpu`), a `batch-gpu`
+ResourceFlavor in the tenant cohort, and DCGM exporter metrics in Prometheus.
+The containerised SLURM cluster (slurmctld + slurmdbd + 2 CPU nodes + 1 GPU
+node with GRES) runs the identical training script through `sbatch` — slurm
+21.08 binaries injected into the trainer image, no second CUDA install.
 
-Measured on the same node, same data version, same sweep — see
-[sweep/results.md](sweep/results.md): the T4 trains one fashion-mnist epoch
-4.9x-10.5x faster than 2 CPU cores, with the speedup growing at batch 256
-(kernel-launch overhead amortises). GPU jobs queue in Kueue exactly like CPU
-jobs: the cohort grants each tenant 1 GPU nominally and lets it borrow to 4.
-
-The containerised SLURM cluster (slurm/) is configured end to end — cpu and gpu
-partitions, GRES, slurmdbd accounting, priority/multifactor fairshare with
-tenant-shaped shares, backfill scheduling — and the sweep harness
-(sweep/sweep.py) already speaks both schedulers. The slurm legs of the sweep
-are not yet measured: ubuntu-22.04 slurm 21.08 is the last generation that runs
-in containers without systemd, and its image build lost a disk-space fight
-against the CUDA runtime (the homelab fleet's deletion freed 39G, but two full
-CUDA-torch installs plus the kind volumes do not fit in 124G). The honest
-remainder is one image-build iteration; the path is written down in the Makefile
-`slurm` target.
+Measured numbers, analysis and reproduction commands: [sweep/results.md](sweep/results.md).
+Headline: at batch 256 the T4 trains ~10× faster than 2 CPU cores on both
+schedulers; Kueue and SLURM agree within noise, because scheduler choice is
+about tenancy semantics (quota+borrowing vs partitions+fairshare+backfill),
+not execution speed.
