@@ -28,10 +28,10 @@ def build_model() -> nn.Module:
     )
 
 
-def accuracy(model: nn.Module, split: dict) -> float:
+def accuracy(model: nn.Module, split: dict, device: torch.device) -> float:
     model.eval()
     with torch.no_grad():
-        predictions = model(split["images"]).argmax(dim=1)
+        predictions = model(split["images"].to(device)).argmax(dim=1).cpu()
     return (predictions == split["labels"]).float().mean().item()
 
 
@@ -52,7 +52,9 @@ def main() -> None:
     loader = DataLoader(TensorDataset(train["images"], train["labels"]),
                         batch_size=args.batch_size, shuffle=True)
 
-    model = build_model()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = build_model().to(device)
+    mlflow_device = str(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     loss_fn = nn.CrossEntropyLoss()
     mlflow.set_experiment(os.environ["TENANT"])
@@ -63,15 +65,18 @@ def main() -> None:
         for epoch in range(args.epochs):
             model.train()
             for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
                 optimizer.zero_grad()
                 loss = loss_fn(model(images), labels)
                 loss.backward()
                 optimizer.step()
             mlflow.log_metric("train_loss", loss.item(), step=epoch)
         mlflow.log_metric("train_seconds", time.monotonic() - started)
-        mlflow.log_metric("test_accuracy", accuracy(model, test))
+        mlflow.log_metric("test_accuracy", accuracy(model, test, device))
+        mlflow.set_tag("device", mlflow_device)
         mlflow.pytorch.log_model(
-            model, name="model", signature=SIGNATURE, input_example=test["images"][:1].numpy()
+            model.to("cpu"), name="model", signature=SIGNATURE,
+            input_example=test["images"][:1].numpy(),
         )
     write_output("run_id", run.info.run_id)
     print(f"MLflow run {run.info.run_id}")

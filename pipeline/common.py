@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-WORKDIR = Path("/work")
+WORKDIR = Path(os.environ.get("WORK_DIR", "/work"))
 OUTPUTS = Path("/tmp/outputs")
 
 
